@@ -21,3 +21,5 @@ env/
 
 # Windows
 Thumbs.db
+
+.task/
