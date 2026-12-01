@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 from collections import deque
 
-# ---------------- Paramètres ----------------
+# ---------------- Paramètres ----------------l
 
 CR_MIN, CR_MAX = 133, 173      # plage de peau (Cr), indépendante de la lumière
 CB_MIN, CB_MAX = 77, 127       # plage de peau (Cb)
