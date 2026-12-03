@@ -5,8 +5,6 @@ UI/UX layer of the project. 100 % Python + NumPy; OpenCV is used only for the wi
 resampling and the free-drawing engine are written with NumPy (see `gfx.py`).
 
 ## Run
-you need python 3.12 to run, because cvzone doesn't work with earlier versions
-
     pip install numpy opencv-python
     python main.py                    # development: mouse = pointer, buttons = clicks
     python main.py --fullscreen       # projector
@@ -50,8 +48,51 @@ Then `python main.py --source external`. Pointer smoothing is also available in 
 | `drawing.py` | pen state, stroke layer (AA capsules, eraser, undo), pen toolbar |
 | `ui.py` | layout constants, Button / Card / CustomButton |
 | `gfx.py` | NumPy primitives: rounded rect, circle, line, bilinear resampling, text |
-| `icons.py`, `theme.py`, `media.py` | line icons, dark/light palettes, procedural images |
-| `sources.py` | thread-safe `InputHub` (mouse + external pointer) |
+| `icons.py`, `theme.py`, `media.py` | line icons, dar
 
-Add your own images in `assets/images/` (png/jpg): they appear in the Gallery.
-Add a lesson: write a `Page` subclass in `lessons.py` and append it to `LESSONS`.
+## Pointer Tracking – Implementation and Testing
+
+Three pointer-tracking approaches were implemented and tested in the `pointer_tracking/` directory:
+
+| Implementation | Description | Test results |
+|---|---|---|
+| `mediapipe_version.py` | Hand tracking using MediaPipe. The index fingertip (landmark 8) is used as the pointer position. | Good and relatively stable tracking. |
+| `cvzone_version.py` | Hand tracking using CVZone's HandDetector, based on MediaPipe. The index fingertip is used as the pointer position. | Good and relatively stable tracking, with results similar to MediaPipe. |
+| `skinsegmentation_version.py` | Hand detection using skin-color segmentation in the YCrCb color space. | Very unstable tracking, with frequent detection errors. |
+
+### Current implementation
+
+The platform is currently integrated with **CVZone** through `tracker.py`.
+
+MediaPipe can also be used for integration testing. The corresponding instructions are already present in `tracker.py` as commented-out code. To switch to MediaPipe, simply uncomment the MediaPipe instructions and comment out the CVZone instructions.
+
+No other changes to the platform integration are required.
+
+### Requirements and compatibility
+
+- **Python 3.12 is required** for the CVZone implementation. CVZone is not compatible with the other Python versions tested.
+- All required Python libraries are listed in `requirements.txt`.
+- Install the dependencies using:
+
+      pip install -r requirements.txt
+  
+
+### Directory structure
+
+    pointer_tracking/
+        mediapipe_version.py
+        cvzone_version.py
+        skinsegmentation_version.py
+
+    plateforme/
+        tracker.py
+
+The three implementation files are kept separately to allow testing and comparison without modifying the platform integration.
+
+### Limitations and Testing Notes
+
+- **Camera distance:** Pointer tracking works relatively well when the user is approximately 1 to 1.5 meters away from the camera. Beyond this distance, tracking becomes less reliable. This may be related to the quality and resolution of the computer's built-in camera.
+
+  Some code modifications could be made to try to improve tracking at greater distances, but I decided to postpone them until testing with a mobile phone camera. If the tracking works well with the phone camera, there may be no need to introduce additional complexity into the code. Otherwise, the camera can simply be positioned closer to the user.
+
+- **Choice of CVZone:** CVZone was selected for the current platform integration because it provides a higher-level hand-tracking interface while relying on OpenCV for image acquisition and processing operations. This was considered more suitable for the project's requirements, particularly given the professor's emphasis on OpenCV.
