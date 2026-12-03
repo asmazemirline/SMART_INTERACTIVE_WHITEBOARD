@@ -9,7 +9,7 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 import mediapipe as mp
 
-MODEL_PATH = Path("hand_landmarker.task")
+MODEL_PATH = Path(__file__).parent / "hand_landmarker.task"
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
     "hand_landmarker/float16/1/hand_landmarker.task"
@@ -36,53 +36,46 @@ def create_detector():
     return vision.HandLandmarker.create_from_options(options)
 
 
-def main():
+def run(hub, stop_event, camera_index=0, frame_width=960, frame_height=540,
+        board_width=1280, board_height=720):
     ensure_model()
     detector = create_detector()
 
-    cap = cv2.VideoCapture(0)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 960)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 540)
+    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, frame_width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, frame_height)
 
+    if not cap.isOpened():
+        print("Erreur : impossible d'ouvrir la caméra.")
+        hub.push_lost()
+        return
+
+    print("MediaPipe : suivi du pointeur démarré.")
     timestamp_ms = 0
 
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            print("Failed to read camera frame")
-            break
+    try:
+        while not stop_event.is_set():
+            ok, frame = cap.read()
+            if not ok:
+                print("Erreur : lecture caméra impossible.")
+                hub.push_lost()
+                break
 
-        frame = cv2.flip(frame, 1)
-        h, w, _ = frame.shape
+            frame = cv2.flip(frame, 1)
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            timestamp_ms += 33
+            result = detector.detect_for_video(mp_image, timestamp_ms)
 
-        timestamp_ms += 33
-        result = detector.detect_for_video(mp_image, timestamp_ms)
-
-        if result.hand_landmarks:
-            landmarks = result.hand_landmarks[0]
-
-            # Pointeur = bout de l'index (landmark 8), converti en pixels
-            index_tip = landmarks[8]
-            x, y = int(index_tip.x * w), int(index_tip.y * h)
-
-            cv2.circle(frame, (x, y), 10, (0, 0, 255), 2)
-            cv2.putText(frame, f"pointer=({x}, {y})", (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
-        else:
-            cv2.putText(frame, "no hand", (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-
-        cv2.imshow("Pointer Tracking", frame)
-
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-
-    cap.release()
-    cv2.destroyAllWindows()
-
-
-if __name__ == "__main__":
-    main()
+            if result.hand_landmarks:
+                tip = result.hand_landmarks[0][8]
+                x_board = max(0, min(int(tip.x * board_width), board_width - 1))
+                y_board = max(0, min(int(tip.y * board_height), board_height - 1))
+                hub.push_pointer(x_board, y_board)
+            else:
+                hub.push_lost()
+    finally:
+        cap.release()
+        detector.close()
+        print("MediaPipe : suivi du pointeur arrêté.")
