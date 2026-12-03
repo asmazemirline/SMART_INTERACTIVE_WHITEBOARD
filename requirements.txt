@@ -1,4 +1,4 @@
 opencv-python
 numpy
-mediapipe
-cvzone
+mediapipe==0.10.14
+cvzone==2.0.0
