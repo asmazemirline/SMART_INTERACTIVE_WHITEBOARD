@@ -75,6 +75,7 @@ No other changes to the platform integration are required.
 - Install the dependencies using:
 
       pip install -r requirements.txt
+  
 
 ### Directory structure
 
@@ -87,3 +88,11 @@ No other changes to the platform integration are required.
         tracker.py
 
 The three implementation files are kept separately to allow testing and comparison without modifying the platform integration.
+
+### Limitations and Testing Notes
+
+- **Camera distance:** Pointer tracking works relatively well when the user is approximately 1 to 1.5 meters away from the camera. Beyond this distance, tracking becomes less reliable. This may be related to the quality and resolution of the computer's built-in camera.
+
+  Some code modifications could be made to try to improve tracking at greater distances, but I decided to postpone them until testing with a mobile phone camera. If the tracking works well with the phone camera, there may be no need to introduce additional complexity into the code. Otherwise, the camera can simply be positioned closer to the user.
+
+- **Choice of CVZone:** CVZone was selected for the current platform integration because it provides a higher-level hand-tracking interface while relying on OpenCV for image acquisition and processing operations. This was considered more suitable for the project's requirements, particularly given the professor's emphasis on OpenCV.
