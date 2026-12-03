@@ -5,6 +5,7 @@ UI/UX layer of the project. 100 % Python + NumPy; OpenCV is used only for the wi
 resampling and the free-drawing engine are written with NumPy (see `gfx.py`).
 
 ## Run
+you need python 3.12 to run, because cvzone doesn't work with earlier versions
 
     pip install numpy opencv-python
     python main.py                    # development: mouse = pointer, buttons = clicks
