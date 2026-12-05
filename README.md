@@ -96,3 +96,18 @@ The three implementation files are kept separately to allow testing and comparis
   Some code modifications could be made to try to improve tracking at greater distances, but I decided to postpone them until testing with a mobile phone camera. If the tracking works well with the phone camera, there may be no need to introduce additional complexity into the code. Otherwise, the camera can simply be positioned closer to the user.
 
 - **Choice of CVZone:** CVZone was selected for the current platform integration because it provides a higher-level hand-tracking interface while relying on OpenCV for image acquisition and processing operations. This was considered more suitable for the project's requirements, particularly given the professor's emphasis on OpenCV.
+
+## Board Calibration – Real-time, Without Markers
+
+The `board_calibration/` directory computes, on every camera frame, the homography that maps a camera pixel to a platform pixel. No markers are drawn on the board: the four corners of the projected platform are found from its edges, then the homography is fitted with Djalil's `fit_homography`.
+
+| File | Role |
+|---|---|
+| `edge_tracker.py` | Integration version: `BoardCalibrator.update(frame)` returns H; `to_board()` converts camera points; `toggle_freeze()` stops / resumes the real-time calibration. OpenCV + NumPy only. |
+| `cameras.py` | Camera sources: webcam / DroidCam (`Camera`) and IP Webcam (`PhoneCamera`, auto-reconnect). |
+| `live_test.py` | Test version connected to the platform: full-screen platform, live view of the detected rectangle and of the extracted board (key F), freeze (key G), recording. |
+| `replay.py`, `test_edge_tracker.py`, `videos/` | Replay of recorded runs, simulated tests, two demo videos (light and dark theme). |
+
+By default the calibration runs in real time, so the teacher can move the camera to test different angles. **Suggested option:** once the camera is in its final place, stop the real-time calibration manually (key G, `toggle_freeze()`), or enable the automatic freeze (`--auto-freeze N`).
+
+Status: tested on real phone recordings of a laptop screen (light and dark theme); not yet validated with the projector, and not yet connected to the pointer tracking. Details, commands and the DroidCam / IP Webcam setup: [`board_calibration/README.md`](board_calibration/README.md).

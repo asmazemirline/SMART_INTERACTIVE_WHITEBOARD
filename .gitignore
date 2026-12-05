@@ -23,3 +23,7 @@ env/
 Thumbs.db
 
 .task/
+# Calibration: recorded runs and local backups (large)
+validation_runs/
+backup/
+board_calibration/runs/
