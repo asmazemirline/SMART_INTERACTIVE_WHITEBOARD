@@ -16,6 +16,7 @@ from app import App
 from sources import InputHub
 from ui import W, H
 
+
 WINDOW = "EduBoard"
 
 
@@ -61,6 +62,7 @@ def main():
     if tracker:
         tracker.stop_event.set()
 
+    app.close()
     cv2.destroyAllWindows()
     
 if __name__ == "__main__":

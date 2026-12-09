@@ -20,6 +20,8 @@ from drawing import DrawingLayer, PenState
 from icons import draw_icon
 from theme import T, mix
 from ui import Button, key_chip, W, H, HEADER, FOOTER
+import time
+from remote import RemoteListener
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CFG = {
@@ -29,6 +31,10 @@ DEFAULT_CFG = {
     # NEXT = Page Down / Right arrow  (left click)   |   PREVIOUS = Page Up / Left arrow  (right click)
     "keys": {"left": [65366, 2228224, 2555904, 65363, 100],
              "right": [65365, 2162688, 2424832, 65361, 97]},
+
+    "remote_vk" : {"left": [34], "right": [33]},
+    "remote_global": True,
+    "debounce": 0.25,
 }
 
 
@@ -49,6 +55,8 @@ class App:
         self.layers = {}
         self._gallery = None
         self.last_key, self.learning, self.quit = None, None, False
+        self.last_vk, self._laste_remote, self._learn_t = None, -9.0,-9.0
+        self.remote = RemoteListener() if self.cfg["remote_global"] else None
         self._build_bg()
         self.stack = []
         self.go("home")
@@ -170,6 +178,7 @@ class App:
         if code == 27:                                   # Esc
             if self.learning:
                 self.learning = None
+                self._learn_t = time.perf_counter()
             else:
                 self.quit = True
             return
@@ -181,10 +190,35 @@ class App:
             return
         action = self.action_for(code)
         if action:
-            self.click(action)
+            self.remote_click(action)
 
     # -- frame ------------------------------------------------------------------------------
+    def remote_click(self, action):
+        now = time.perf_counter()
+        if now - self._laste_remote < self.cfg.get("debounce", 0.25):
+            return
+        self._laste_remote = now
+        self.click(action)
+
+    def _poll_remote(self):
+
+        if not self.remote:
+            return
+        for vk, t in self.remote.poll():
+            self.last_vk = vk
+            if self.learning or abs(t - self._learn_t) < 0.2:
+                continue
+            for action in ("left", "right"):
+                if vk in self.cfg["remote_vk"][action]:
+                    self.remote_click(action)
+
+    def close(self):
+        if self.remote:
+            self.remote.stop()
+        
+
     def tick(self, dt):
+        self._poll_remote()
         dt = min(dt, 0.1)
         self.t += dt
         k = float(self.cfg["smoothing"])

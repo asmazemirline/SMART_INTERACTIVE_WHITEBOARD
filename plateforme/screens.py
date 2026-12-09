@@ -518,6 +518,9 @@ class Settings(Screen):
         act = app.action_for(app.last_key)
         gfx.text(f, {"left": "-> LEFT click", "right": "-> RIGHT click"}.get(act, "not mapped"),
                  L2 + 24, 306, 0.7, T.accent if act else T.muted)
+        st = "on" if (app.remote and app.remote.available) else "off (pip install pypnut)"
+        gfx.text(f, f"Global listener: {st} last VK: {'-' if app.last_vk is None else app.last_vk}",
+                 L2 + 24, 336, 0.44, T.muted)
         if app.learning:
             gfx.text(f, "Now press the remote button ...   (Esc = cancel)", L2 + 24, 356, 0.55, T.accent2)
         keys = app.cfg["keys"]
