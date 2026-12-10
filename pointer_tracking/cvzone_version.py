@@ -2,6 +2,9 @@
 import cv2
 from cvzone.HandTrackingModule import HandDetector
 
+from camera_source import Camera
+from board_mapping import board_point, StatusLog
+
 
 def run(
     hub,
@@ -10,7 +13,9 @@ def run(
     frame_width=960,
     frame_height=540,
     board_width=1280,
-    board_height=720
+    board_height=720,
+    flip=True,
+    calibrator=None
 ):
     """
     Détecte l'extrémité de l'index avec CVZone et transmet
@@ -28,15 +33,15 @@ def run(
     )
 
     # Ouverture de la caméra
-    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, frame_width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, frame_height)
+    # camera_index : 0 (webcam USB) ou IP / URL d'IP Webcam (voir camera_source.py)
+    cap = Camera(camera_index, frame_width, frame_height)
 
     if not cap.isOpened():
         print("Erreur : impossible d'ouvrir la caméra.")
         hub.push_lost()
         return
 
+    log_status = StatusLog()
     print("CVZone : suivi du pointeur démarré.")
 
     try:
@@ -45,12 +50,17 @@ def run(
             ok, frame = cap.read()
 
             if not ok:
-                print("Erreur : impossible de lire l'image de la caméra.")
-                hub.push_lost()
-                break
+                hub.push_lost()      # pas d'image (coupure Wi-Fi...) : on réessaie
+                continue
 
             # Inversion horizontale
-            frame = cv2.flip(frame, 1)
+            if flip:
+                frame = cv2.flip(frame, 1)
+
+            # Calibration : retrouve les bords de l'écran dans l'image (voir edge_tracker.py)
+            if calibrator is not None:
+                calibrator.update(frame)
+                log_status(calibrator)
 
             # Détection de la main
             hands, frame = detector.findHands(
@@ -71,8 +81,16 @@ def run(
                 h, w = frame.shape[:2]
 
                 # Conversion vers les coordonnées de la plateforme
-                x_board = int(x * board_width / w)
-                y_board = int(y * board_height / h)
+                if calibrator is not None:
+                    # image caméra -> tableau, grâce aux 4 bords détectés
+                    p = board_point(calibrator, x, y, board_width, board_height)
+                    if p is None:                  # tableau pas encore trouvé
+                        hub.push_lost()
+                        continue
+                    x_board, y_board = p
+                else:
+                    x_board = int(x * board_width / w)
+                    y_board = int(y * board_height / h)
 
                 # Sécurité : rester dans les limites de la plateforme
                 x_board = max(0, min(x_board, board_width - 1))
