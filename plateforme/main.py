@@ -8,6 +8,7 @@
 
 Test options added for the TV (the UI itself is the Yuba version, untouched):
     --display-x 1920    put the platform window on the 2nd screen (TV on the right of the PC)
+    --overscan 0        part of the picture the screen cuts on each side (0.017 = test TV, 0 = projector)
     --vue-camera        2nd window on the PC: camera image + detected frame + finger, and the
                         straightened view of the board
 Keys: G = freeze / resume the board calibration, Esc = quit.
@@ -90,6 +91,9 @@ def main():
     # AJOUTS CALIBRATION : options pour le test sur la tele
     ap.add_argument("--display-x", type=int, default=None,
                     help="x position of the platform window (e.g. 1920 = 2nd screen on the right)")
+    ap.add_argument("--overscan", type=float, default=None,
+                    help="part de l'image coupee par l'ecran sur chaque bord : 0.017 = tele des tests, "
+                         "0 = projecteur / moniteur (par defaut : TV_OVERSCAN de tracker.py)")
     ap.add_argument("--vue-camera", action="store_true",
                     help="2nd window on the PC: camera image + detected frame + finger")
     args = ap.parse_args()
@@ -129,6 +133,10 @@ def main():
     if args.source == "external":
         # demarre camera + calibration + suivi du doigt (plateforme/tracker.py)
         tracker = importlib.import_module("tracker")     # camera + board calibration + pointer
+        # AJOUT CALIBRATION : --overscan remplace TV_OVERSCAN sans modifier tracker.py a la main
+        if args.overscan is not None and hasattr(tracker, "TV_OVERSCAN"):
+            tracker.TV_OVERSCAN = args.overscan
+            print("Overscan de l'ecran : %.3f" % args.overscan)
         params = inspect.signature(tracker.start).parameters
         kwargs = {"board_size": (W, H)}
         # AJOUT CALIBRATION : on donne a la calibration la forme de l'ecran et la place de l'image

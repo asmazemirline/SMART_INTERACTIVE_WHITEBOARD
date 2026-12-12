@@ -27,3 +27,6 @@ Thumbs.db
 validation_runs/
 backup/
 board_calibration/runs/
+
+# Tests : images enregistrees par tests/test_main_cvzone.py --enregistrer
+tests/enregistrements/

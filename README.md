@@ -47,31 +47,47 @@ H ne bouge plus), puis G encore pour **reprendre** le temps réel.
 - `FROZEN` : gelé avec G ;
 - `LOST` : écran perdu.
 
-## Lancer le test sur la télé
+## Lancer
 
-Matériel : la télé branchée en HDMI et réglée en **écran étendu, à droite du PC**, plus le téléphone avec
-**DroidCam**, sur le même Wi-Fi.
+Il y a un seul code, et deux lanceurs. Le téléphone doit avoir **DroidCam**, sur le même Wi-Fi que le PC.
+Remplace `IP` par l'adresse que DroidCam affiche.
+
+### Version présentation (projecteur) : `presentation.sh`
 
 ```bash
-bash ~/test_ui_NOUVELLE_calib/run.sh 192.168.100.6
+bash presentation.sh IP                  # projecteur en mode « dupliquer » (même image que le PC)
+bash presentation.sh IP --etendu 1920    # projecteur en « écran étendu », à droite d'un PC de 1920 px de large
 ```
-(remplace par l'adresse IP que DroidCam affiche sur le téléphone)
+- La plateforme s'affiche en plein écran, sans fenêtre caméra : celle-ci serait projetée sur le tableau.
+- Overscan à 0 : un projecteur ne coupe pas l'image.
+- **G** = geler / reprendre la calibration ; **Échap** = quitter.
+- Avant la séance : thème clair (Réglages), téléphone sur un support qui voit tout le tableau, bords
+  compris, et lumière de la salle baissée.
 
-`run.sh` ferme le client DroidCam du PC, active l'environnement Python `~/test_yuba/.venv`, puis lance :
+### Tests à la maison (télé + PC) : `tests/test_tele.sh`
+
+```bash
+bash tests/test_tele.sh IP
 ```
-python main.py --source external --camera http://IP:4747/video --fullscreen --display-x 1920 --vue-camera
+- Télé en écran étendu à droite du PC, overscan de la télé de test (0,017).
+- Fenêtre **« Camera (controle) »** sur le PC : le cadre trouvé (vert = temps réel, orange = gelé) et
+  la **vue redressée**. Si elle ressemble exactement à la plateforme, la calibration est bonne.
+- Le déroulement complet des tests du 12/12, les logs attendus et les problèmes rencontrés sont dans
+  **[`tests/README.md`](tests/README.md)**.
+
+Les deux lanceurs ferment le client DroidCam du PC et activent l'environnement Python `~/test_yuba/.venv`.
+Pour en utiliser un autre : `VENV=~/mon_env bash presentation.sh IP`.
+Si tu préfères lancer `main.py` à la main :
 ```
-- la plateforme s'affiche en plein écran sur la télé (`--display-x 1920` = 2e écran) ;
-- la fenêtre **« Camera (controle) »** s'ouvre sur le PC : l'image caméra avec le cadre trouvé (vert =
-  temps réel, orange = gelé) et, à droite, la **vue redressée**. Si elle ressemble exactement à la
-  plateforme, la calibration est bonne ;
-- **G** = geler / reprendre ; **Échap** = quitter (évite Ctrl+C).
+cd plateforme
+python main.py --source external --camera http://IP:4747/video --fullscreen --overscan 0
+```
 
 Pour que le doigt soit bien vu (analyse des essais du 12/12) :
 - le téléphone à 1,5–2 m, décalé de côté, pour qu'il voie la paume ;
-- la télé doit remplir à peu près les deux tiers de l'image, avec un peu de mur autour ;
+- l'écran doit remplir à peu près les deux tiers de l'image, avec un peu de mur autour ;
 - touche l'écran main ouverte, index en avant ;
-- baisse la luminosité de la télé et allume la pièce.
+- baisse la luminosité de l'écran et allume la pièce.
 
 ## Réglages (`plateforme/tracker.py`)
 
@@ -79,11 +95,11 @@ Pour que le doigt soit bien vu (analyse des essais du 12/12) :
 |---|---|---|
 | `BACKEND` | `"cvzone"` | suivi du doigt utilisé (choix de l'équipe) |
 | `AUTO_FREEZE` | `False` | `False` = temps réel permanent, G à la main ; `True` = se gèle seul quand le cadre ne bouge plus |
-| `TV_OVERSCAN` | `0.017` | part de l'image que la télé coupe sur chaque bord (1,7 % mesuré sur la télé de test) ; `0` pour un projecteur ou un moniteur |
+| `TV_OVERSCAN` | `0.017` | part de l'image que la télé coupe sur chaque bord (1,7 % mesuré sur la télé de test) ; `0` pour un projecteur ou un moniteur. Se règle aussi au lancement avec `--overscan` (les lanceurs le font) |
 | `CALIBRATE` | `True` | `False` = ancien mode, où toute l'image caméra est considérée comme le tableau |
 | `SMOOTH` | `False` | filtre du pointeur (One Euro), désactivé : le suivi d'Asma est utilisé tel quel |
 
-Options de `main.py` : `--size 1920x1080` si la taille de l'écran n'est pas détectée (elle est lue avec
+Options de `main.py` : `--overscan 0`, `--size 1920x1080` si la taille de l'écran n'est pas détectée (elle est lue avec
 `xrandr`), `--display-x` pour la position de la fenêtre, `--vue-camera` pour la fenêtre de contrôle.
 
 ## Installation

@@ -63,7 +63,7 @@ into the 1280 x 720 board coordinates with that homography. The platform never t
     cd plateforme
     python main.py --fullscreen --source external --camera 192.168.1.20 --display-x 1920 --vue-camera
 
-(or simply `bash ../run.sh 192.168.1.20` from this folder's parent)
+(or from the repository root: `bash presentation.sh 192.168.1.20` for the projector, `bash tests/test_tele.sh 192.168.1.20` for the TV test with the camera window; `--overscan 0` for a projector)
 
 - The calibration is **real time, all the time**: it runs in its own process and follows the camera if the
   phone is moved (`AUTO_FREEZE = False` in `tracker.py`). **G** in the platform window freezes it (camera
