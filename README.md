@@ -9,7 +9,7 @@ pointeur de la plateforme, comme une souris.
 |---|---|---|
 | **Plateforme (UI LAMSA)**, Yuba | ce qui s'affiche sur le tableau : leçons, tableau blanc, réglages... | `plateforme/` (sauf les fichiers ci-dessous) |
 | **Suivi du doigt**, Asma | trouve le bout de l'index dans l'image de la caméra (CVZone) | `pointer_tracking/cvzone_version.py` (et `mediapipe_version.py`, `skinsegmentation_version.py`, autres versions) |
-| **Calibration** (ma partie) | trouve l'écran dans l'image de la caméra, en temps réel, et convertit le doigt *caméra → plateforme* | `pointer_tracking/edge_tracker.py`, `pointer_tracking/board_mapping.py`, réglages dans `plateforme/tracker.py`, ajouts dans `plateforme/main.py` |
+| **Calibration** Tes et Djalil | trouve l'écran dans l'image de la caméra, en temps réel, et convertit le doigt *caméra → plateforme* | `pointer_tracking/edge_tracker.py`, `pointer_tracking/board_mapping.py`, réglages dans `plateforme/tracker.py`, ajouts dans `plateforme/main.py` |
 | Commun | lecture de la caméra (USB, téléphone) | `pointer_tracking/camera_source.py` |
 
 Le suivi du doigt et la plateforme sont **utilisés tels quels** (identiques à la branche `Yuba`).
