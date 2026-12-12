@@ -11,7 +11,23 @@ W, H = 1280, 720          # board resolution = projected interface resolution
 HEADER, FOOTER = 64, 36   # content area is y in [HEADER, H - FOOTER]
 
 
-def panel(f, x, y, w, h, r=18, fill=None, border=None):
+def elevate(f, x, y, w, h, r, level=1):
+    """Soft shadow under a card. level 1 = resting card, 2 = floating (toolbars, hovered cards)."""
+    if T.shadow > 0:
+        blur, dy, k = (8, 3, 1.0) if level == 1 else (14, 7, 1.5)
+        gfx.shadow(f, x, y, w, h, r, blur=blur, dy=dy, alpha=min(T.shadow * k, 0.6))
+
+
+def dots(f, top=HEADER):
+    """Dotted page background (36 px grid) drawn with 2x2 slice assignments. `top` = y of the canvas."""
+    dot = mix(T.bg, T.muted, 0.22)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            f[top + 20 + dy:f.shape[0]:36, 22 + dx:f.shape[1]:36] = dot
+
+
+def panel(f, x, y, w, h, r=18, fill=None, border=None, level=1):
+    elevate(f, x, y, w, h, r, level)
     gfx.fill_rrect(f, x, y, w, h, r, fill if fill is not None else T.surface)
     gfx.stroke_rrect(f, x, y, w, h, r, border if border is not None else T.border, 1)
 
@@ -74,6 +90,24 @@ class CustomButton(Widget):
         self.painter(f, self, act)
 
 
+class IconButton(Widget):
+    """Flat icon-only button (no border): hover = soft tint, active = accent tint."""
+
+    def __init__(self, rect, icon, on_click=None, active=False, size=10):
+        super().__init__(rect, on_click)
+        self.icon, self.active, self.size = icon, active, size
+
+    def draw(self, f):
+        x, y, w, h = self.rect
+        act = self.active() if callable(self.active) else self.active
+        if act:
+            gfx.fill_rrect(f, x, y, w, h, 12, mix(T.surface, T.accent, 0.16))
+        elif self.hover and self.enabled:
+            gfx.fill_rrect(f, x, y, w, h, 12, T.surface2)
+        col = T.accent if act else (T.text if self.enabled else mix(T.surface, T.muted, 0.45))
+        draw_icon(f, self.icon, x + w / 2, y + h / 2, self.size, col, 2)
+
+
 class Card(Widget):
     """Big selectable tile. layout: 'v' (icon on top), 'h' (row), 'thumb' (image on top)."""
 
@@ -85,6 +119,7 @@ class Card(Widget):
 
     def draw(self, f):
         x, y, w, h = self.rect
+        elevate(f, x, y, w, h, 20, 2 if self.hover else 1)
         gfx.fill_rrect(f, x, y, w, h, 20, mix(T.surface, T.accent, 0.07) if self.hover else T.surface)
         gfx.stroke_rrect(f, x, y, w, h, 20, T.accent if self.hover else T.border, 2 if self.hover else 1)
         if self.layout == "v":

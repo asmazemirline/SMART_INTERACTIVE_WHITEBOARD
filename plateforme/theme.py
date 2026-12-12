@@ -24,20 +24,23 @@ PALETTES = {
         text=_c("EAEFF5"), muted=_c("8794A5"),
         accent=_c("2DD4BF"), on_accent=_c("06201D"),
         accent2=_c("FFB020"), danger=_c("FF6B6B"),
-        canvas=_c("10151C"),
+        canvas=_c("10151C"), shadow=0.45,
         pen=dict(ink=_c("F2F5F9"), red=_c("FF5C5C"), blue=_c("5AA2FF"),
                  green=_c("3DD68C"), amber=_c("FFB020")),
+        note=dict(yellow=_c("FFE680"), pink=_c("FFB8C6"), mint=_c("B5EBC9"), blue=_c("B8D8FF")),
     ),
-    # Light: paper-like, for bright rooms.
+    # Light = "paper and ink" (default): warm paper canvas, ink-navy text, ONE gold accent (the logo gold),
+    # white floating cards with soft shadows.
     "light": dict(
-        bg=_c("F6F3EC"), bg2=_c("ECE8DD"),
-        surface=_c("FFFFFF"), surface2=_c("F1EDE3"), border=_c("DCD6C8"),
-        text=_c("1B2430"), muted=_c("6B7685"),
-        accent=_c("0E9F8E"), on_accent=_c("FFFFFF"),
-        accent2=_c("E08A00"), danger=_c("D64545"),
-        canvas=_c("FFFFFF"),
-        pen=dict(ink=_c("1B2430"), red=_c("E5484D"), blue=_c("2F6FED"),
-                 green=_c("1F9D63"), amber=_c("E08A00")),
+        bg=_c("FAF6EE"), bg2=_c("F4EEE2"),
+        surface=_c("FFFEFB"), surface2=_c("F1EADC"), border=_c("E2D8C4"),
+        text=_c("1F2A44"), muted=_c("7A7566"),
+        accent=_c("C2831F"), on_accent=_c("FFFFFF"),
+        accent2=_c("2F6FDE"), danger=_c("D6453D"),
+        canvas=_c("FAF6EE"), shadow=0.12,
+        pen=dict(ink=_c("1F2A44"), red=_c("D6453D"), blue=_c("2F6FDE"),
+                 green=_c("2E9E5B"), amber=_c("E8A317")),
+        note=dict(yellow=_c("FFE680"), pink=_c("FFB8C6"), mint=_c("B5EBC9"), blue=_c("B8D8FF")),
     ),
 }
 
