@@ -12,20 +12,23 @@ import os
 
 import numpy as np
 
+import boards
+import brand
 import gfx
 import media
 import screens
 import theme
 from drawing import DrawingLayer, PenState
 from icons import draw_icon
+from scene import Scene
 from theme import T, mix
-from ui import Button, key_chip, W, H, HEADER, FOOTER
+from ui import IconButton, key_chip, elevate, W, H, HEADER, FOOTER
 import time
 from remote import RemoteListener
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CFG = {
-    "theme": "dark",
+    "theme": "light",                 # "light" = paper and ink (default), "dark"
     "smoothing": 0.6,                    # 1.0 = off, smaller = steadier pointer
     # OpenCV waitKeyEx codes: [Linux, Windows, Windows, Linux, dev key]. Use Settings > "Learn" to override.
     # NEXT = Page Down / Right arrow  (left click)   |   PREVIOUS = Page Up / Left arrow  (right click)
@@ -53,6 +56,10 @@ class App:
         self.t = 0.0
         self.pen = PenState()
         self.layers = {}
+        self.scene = Scene()                  # screenshots / plots on the whiteboard
+        self.thumbs = {}                      # thumbnail cache for the Library screen
+        self.toast_msg, self.toast_until = "", 0.0
+        boards.ensure_dirs()
         self._gallery = None
         self.last_key, self.learning, self.quit = None, None, False
         self.last_vk, self._laste_remote, self._learn_t = None, -9.0,-9.0
@@ -60,8 +67,8 @@ class App:
         self._build_bg()
         self.stack = []
         self.go("home")
-        self.chrome = [Button((W - 32 - 100, 12, 100, 40), "Home", icon="home", on_click=self.home),
-                       Button((W - 32 - 100 - 112, 12, 100, 40), "Back", icon="back", on_click=self.back)]
+        self.chrome = [IconButton((16, 12, 40, 40), "home", self.home, active=lambda: len(self.stack) == 1),
+                       IconButton((62, 12, 40, 40), "back", self.back)]
 
     # -- config -----------------------------------------------------------------
     def _load_cfg(self):
@@ -110,9 +117,13 @@ class App:
         """Clear every drawing and return to the main menu."""
         for lay in self.layers.values():
             lay.clear()
+        self.scene.clear()
         self.pen = PenState()
         self.home()
         self.stack[0] = screens.REGISTRY["home"](self)
+
+    def toast(self, msg, secs=2.6):
+        self.toast_msg, self.toast_until = msg, self.t + secs
 
     def request_quit(self):
         self.quit = True
@@ -141,7 +152,7 @@ class App:
         self.save_cfg()
 
     def _build_bg(self):
-        self.bg = gfx.make_background(W, H, T.bg, T.bg2, T.accent, 0.10 if T.name == "dark" else 0.06)
+        self.bg = gfx.make_background(W, H, T.bg, T.bg2, T.accent, 0.10 if T.name == "dark" else 0.0)
 
     # -- input ----------------------------------------------------------------------------
     def feed_pointer(self, x, y):
@@ -154,7 +165,7 @@ class App:
     def click(self, button):
         pos = (float(self.pointer[0]), float(self.pointer[1]))
         self.ripples.append((pos, self.t, button))
-        if button == "left" and len(self.stack) > 1:
+        if button == "left":
             for w in self.chrome:
                 if w.hit(pos):
                     w.on_click()
@@ -232,41 +243,69 @@ class App:
         f = self.frame
         f[:] = self.bg
         self.pointer_tint = None
-        self._draw_header(f)
         self.screen.draw(f)
-        self._draw_footer(f)
+        self._draw_header(f)
+        self._draw_hints(f)
+        self._draw_toast(f)
         self._draw_ripples(f)
         self._draw_pointer(f)
         return f
 
     def _draw_header(self, f):
-        gfx.fill_circle(f, 44, 32, 11, T.accent)
-        gfx.fill_circle(f, 44, 32, 4, T.bg)
-        x = 66 + gfx.text(f, "EduBoard", 66, 32, 0.75, T.text, bold=True) + 22
-        crumbs = [s.crumb for s in self.stack]
+        """Slim white top bar: [home][back] | title                       [status] [brand]"""
+        elevate(f, 0, -24, W, HEADER + 24, 0, 1)
+        gfx.fill_rect(f, 0, 0, W, HEADER, T.surface)
+        gfx.fill_rect(f, 0, HEADER - 1, W, 1, T.border)
+        self.chrome[1].enabled = len(self.stack) > 1
+        for w in self.chrome:
+            w.hover = w.hit(self.pointer)
+            w.draw(f)
+        gfx.fill_rect(f, 112, 18, 1, 28, T.border)
+        # title: muted parents, strong current page
+        x = 130
+        crumbs = [c.crumb for c in self.stack]
         for i, c in enumerate(crumbs):
             last = i == len(crumbs) - 1
             if i:
-                draw_icon(f, "next", x + 6, 32, 5, T.muted, 2)
-                x += 22
-            x += gfx.text(f, c, x, 32, 0.6, T.text if last else T.muted) + 12
-        gfx.fill_rect(f, 0, HEADER - 1, W, 1, T.border, 0.7)
-        if len(self.stack) > 1:
-            for w in self.chrome:
-                w.hover = w.hit(self.pointer)
-                w.draw(f)
-
-    def _draw_footer(self, f):
-        y = H - FOOTER // 2 - 2
-        gfx.fill_rect(f, 0, H - FOOTER, W, 1, T.border, 0.7)
-        left, right = self.screen.hints()
-        x = key_chip(f, 32, y, "LEFT CLICK", left)
-        if right:
-            key_chip(f, x, y, "RIGHT CLICK", right)
+                draw_icon(f, "next", x + 5, 32, 5, T.muted, 2)
+                x += 20
+            x += gfx.text(f, c, x, 32, 0.68 if last else 0.58, T.text if last else T.muted, bold=last) + 12
+        # right cluster: brand, then pointer status pill
+        bw = brand.logo(f, "lockup", W - 24, 32, 48, "r")
+        bx = W - 24 - bw
+        gfx.fill_rect(f, bx - 16, 18, 1, 28, T.border)
         px, py = self.pointer
-        status = f"x {int(px):4d}   y {int(py):4d}" + ("" if self.pointer_visible else "   pointer lost")
-        gfx.text(f, f"{self.source_name}   |   {status}", W - 32, y, 0.46,
-                 T.muted if self.pointer_visible else T.danger, "r")
+        status = f"{self.source_name}   x {int(px):4d}  y {int(py):4d}" + ("" if self.pointer_visible else "   lost")
+        sw = gfx.text_size(status, 0.46)[0] + 44
+        sx = bx - 32 - sw
+        gfx.fill_rrect(f, sx, 16, sw, 32, 16, T.surface2)
+        gfx.fill_circle(f, sx + 18, 32, 5, T.accent if self.pointer_visible else T.danger)
+        gfx.text(f, status, sx + 32, 32, 0.46, T.muted if self.pointer_visible else T.danger)
+
+    def _draw_hints(self, f):
+        """Floating pill at the bottom centre: what LEFT / RIGHT click do on this screen."""
+        left, right = self.screen.hints()
+        items = [("LEFT CLICK", left)] + ([("RIGHT CLICK", right)] if right else [])
+        widths = [gfx.text_size(l, 0.38)[0] + 28 + gfx.text_size(d, 0.52)[0] + 28 for l, d in items]
+        pw = int(sum(widths) - 28 + 36)
+        x0, y0 = (W - pw) // 2, H - 46
+        elevate(f, x0, y0, pw, 34, 17, 2)
+        gfx.fill_rrect(f, x0, y0, pw, 34, 17, T.surface)
+        gfx.stroke_rrect(f, x0, y0, pw, 34, 17, T.border, 1)
+        x = x0 + 18
+        for l, d in items:
+            x = key_chip(f, x, y0 + 17, l, d)
+
+    def _draw_toast(self, f):
+        """Short confirmation pill above the hints (e.g. after saving)."""
+        if self.t >= self.toast_until:
+            return
+        tw = gfx.text_size(self.toast_msg, 0.55)[0] + 62
+        x0, y0 = (W - tw) // 2, H - 98
+        elevate(f, x0, y0, tw, 40, 20, 2)
+        gfx.fill_rrect(f, x0, y0, tw, 40, 20, T.text)
+        draw_icon(f, "check", x0 + 24, y0 + 20, 7, T.surface, 2.5)
+        gfx.text(f, self.toast_msg, x0 + 44, y0 + 20, 0.55, T.surface)
 
     def _draw_ripples(self, f):
         keep = []

@@ -9,6 +9,9 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 import mediapipe as mp
 
+from camera_source import Camera
+from board_mapping import board_point, StatusLog
+
 MODEL_PATH = Path(__file__).parent / "hand_landmarker.task"
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
@@ -37,19 +40,20 @@ def create_detector():
 
 
 def run(hub, stop_event, camera_index=0, frame_width=960, frame_height=540,
-        board_width=1280, board_height=720):
+        board_width=1280, board_height=720, flip=True,
+        calibrator=None):
     ensure_model()
     detector = create_detector()
 
-    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, frame_width)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, frame_height)
+    # camera_index : 0 (webcam USB) ou IP / URL d'IP Webcam (voir camera_source.py)
+    cap = Camera(camera_index, frame_width, frame_height)
 
     if not cap.isOpened():
         print("Erreur : impossible d'ouvrir la caméra.")
         hub.push_lost()
         return
 
+    log_status = StatusLog()
     print("MediaPipe : suivi du pointeur démarré.")
     timestamp_ms = 0
 
@@ -57,11 +61,15 @@ def run(hub, stop_event, camera_index=0, frame_width=960, frame_height=540,
         while not stop_event.is_set():
             ok, frame = cap.read()
             if not ok:
-                print("Erreur : lecture caméra impossible.")
-                hub.push_lost()
-                break
+                hub.push_lost()      # pas d'image (coupure Wi-Fi...) : on réessaie
+                continue
 
-            frame = cv2.flip(frame, 1)
+            if flip:
+                frame = cv2.flip(frame, 1)
+            if calibrator is not None:           # bords de l'écran (voir edge_tracker.py)
+                calibrator.update(frame)
+                log_status(calibrator)
+
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
@@ -70,8 +78,16 @@ def run(hub, stop_event, camera_index=0, frame_width=960, frame_height=540,
 
             if result.hand_landmarks:
                 tip = result.hand_landmarks[0][8]
-                x_board = max(0, min(int(tip.x * board_width), board_width - 1))
-                y_board = max(0, min(int(tip.y * board_height), board_height - 1))
+                if calibrator is not None:
+                    fh, fw = frame.shape[:2]
+                    p = board_point(calibrator, tip.x * fw, tip.y * fh, board_width, board_height)
+                    if p is None:                # tableau pas encore trouvé
+                        hub.push_lost()
+                        continue
+                    x_board, y_board = p
+                else:
+                    x_board = max(0, min(int(tip.x * board_width), board_width - 1))
+                    y_board = max(0, min(int(tip.y * board_height), board_height - 1))
                 hub.push_pointer(x_board, y_board)
             else:
                 hub.push_lost()

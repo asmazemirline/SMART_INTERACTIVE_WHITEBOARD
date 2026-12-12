@@ -4,8 +4,8 @@ Everything is drawn with anti-aliasing by evaluating a signed-distance function
 on a small pixel grid around the shape and blending the colour with the
 resulting coverage (0..1).
 
-The ONLY OpenCV call in this module is cv2.putText (glyph rasterisation of the
-Hershey vector font) - writing a font engine is out of scope for this project.
+Text is rendered by our own NumPy TrueType engine (font.py); cv2.putText is only a
+fallback if the font files are missing.
 """
 from functools import lru_cache
 
@@ -115,6 +115,65 @@ def stroke_rrect(img, x, y, w, h, r, color, width=1, alpha=1.0):
     _blend(img, x + w - k, y + k, cov[k:h - k, w - k:], color, alpha)
 
 
+def fill_convex(img, pts, color, alpha=1.0):
+    """Anti-aliased convex polygon: coverage = clip(0.5 + min signed distance to each edge)."""
+    p = np.asarray(pts, np.float32)
+    x0, y0 = int(np.floor(p[:, 0].min())) - 1, int(np.floor(p[:, 1].min())) - 1
+    x1, y1 = int(np.ceil(p[:, 0].max())) + 1, int(np.ceil(p[:, 1].max())) + 1
+    xs = (np.arange(x0, x1, dtype=np.float32) + 0.5)[None, :]
+    ys = (np.arange(y0, y1, dtype=np.float32) + 0.5)[:, None]
+    q = np.roll(p, -1, axis=0)
+    sgn = 1.0 if np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]) > 0 else -1.0
+    d = None
+    for a, b in zip(p, q):
+        ex, ey = float(b[0] - a[0]), float(b[1] - a[1])
+        n = float(np.hypot(ex, ey)) or 1.0
+        di = sgn * (ex * (ys - a[1]) - ey * (xs - a[0])) / n
+        d = di if d is None else np.minimum(d, di)
+    _blend(img, x0, y0, np.clip(0.5 + d, 0, 1).astype(np.float32), color, alpha)
+
+
+def _box_blur(a, k):
+    """Separable box blur of radius k along both axes (cumulative sums, zero padding)."""
+    for ax in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[ax] = (k + 1, k)
+        c = np.cumsum(np.pad(a, pad), axis=ax)
+        n = a.shape[ax]
+        hi = [slice(None), slice(None)]; lo = [slice(None), slice(None)]
+        hi[ax] = slice(2 * k + 1, 2 * k + 1 + n); lo[ax] = slice(0, n)
+        a = (c[tuple(hi)] - c[tuple(lo)]) / (2 * k + 1)
+    return a
+
+
+@lru_cache(maxsize=128)
+def _shadow_cov(w, h, r, blur):
+    pad = blur * 2
+    cov = np.zeros((h + 2 * pad, w + 2 * pad), np.float32)
+    cov[pad:pad + h, pad:pad + w] = rrect_cov(w, h, r)
+    for _ in range(3):                                   # 3 box blurs ~ gaussian
+        cov = _box_blur(cov, max(1, blur // 2))
+    return cov.astype(np.float32)
+
+
+def shadow(img, x, y, w, h, r, blur=8, dy=3, alpha=0.1, color=(0, 0, 0)):
+    """Soft drop shadow of a rounded rect. Draw it BEFORE the shape (the shape is opaque, so only
+    a band around the edges is blended - 6x cheaper than blending the whole blurred area)."""
+    x, y, w, h, r = int(x), int(y), int(w), int(h), int(min(r, w // 2, h // 2))
+    cov = _shadow_cov(w, h, r, blur)
+    pad = blur * 2
+    H2, W2 = cov.shape
+    ox, oy = x - pad, y - pad + dy
+    t = pad + r + dy + 2
+    if 2 * t >= min(H2, W2):
+        _blend(img, ox, oy, cov, color, alpha)
+        return
+    _blend(img, ox, oy, cov[:t], color, alpha)
+    _blend(img, ox, oy + H2 - t, cov[H2 - t:], color, alpha)
+    _blend(img, ox, oy + t, cov[t:H2 - t, :t], color, alpha)
+    _blend(img, ox + W2 - t, oy + t, cov[t:H2 - t, W2 - t:], color, alpha)
+
+
 def _grid(cx, cy, rad):
     x0 = int(np.floor(cx - rad)) - 1
     y0 = int(np.floor(cy - rad)) - 1
@@ -194,6 +253,25 @@ def sample(src, x0, y0, x1, y1, out_w, out_h, nearest=False):
     return (out + 0.5).astype(np.uint8)
 
 
+def box_downscale(img, k):
+    """Average k x k blocks (area filter). Prevents aliasing when shrinking big screenshots."""
+    k = int(k)
+    if k <= 1:
+        return img
+    h, w, c = img.shape
+    h2, w2 = h // k * k, w // k * k
+    a = img[:h2, :w2].reshape(h2 // k, k, w2 // k, k, c).astype(np.float32).mean(axis=(1, 3))
+    return (a + 0.5).astype(np.uint8)
+
+
+def resize(src, out_w, out_h):
+    """Quality resize in pure NumPy: box prefilter when shrinking by 2x or more, then bilinear."""
+    ih, iw = src.shape[:2]
+    k = int(min(iw / max(out_w, 1), ih / max(out_h, 1)))
+    base = box_downscale(src, k) if k >= 2 else src
+    return sample(base, 0, 0, base.shape[1], base.shape[0], out_w, out_h)
+
+
 # ----------------------------------------------------------------------------
 # Background
 # ----------------------------------------------------------------------------
@@ -211,9 +289,17 @@ def make_background(w, h, top, bottom, glow, strength=0.10):
 
 
 # ----------------------------------------------------------------------------
-# Text (Hershey font through cv2.putText - the single OpenCV call here)
+# Text: own TrueType engine (font.py, Poppins) - cv2.putText kept only as a fallback
 # ----------------------------------------------------------------------------
+import font as _font
+
 FONT = cv2.FONT_HERSHEY_DUPLEX
+PX = 29.0                                   # px per "scale" unit (keeps old call-site sizes)
+_TTF = _font.available()
+
+
+def _weight(scale, bold):
+    return ("bold" if scale >= 1.1 else "medium") if bold else "regular"
 
 
 def _thick(scale):
@@ -221,21 +307,36 @@ def _thick(scale):
 
 
 def text_size(s, scale=0.6):
-    (w, h), _ = cv2.getTextSize(s, FONT, scale, _thick(scale))
-    return w, h
+    if not _TTF:
+        (w, h), _ = cv2.getTextSize(s, FONT, scale, _thick(scale))
+        return w, h
+    px = round(PX * scale, 1)
+    w = _font.string_mask(s, px, "regular")[3]
+    return int(round(w)), int(round(_font.get("regular").cap * px / _font.get("regular").upem))
 
 
-def text(img, s, x, y, scale=0.6, color=(255, 255, 255), anchor="l", bold=False):
-    """Draw text vertically centred on y. anchor: 'l' | 'c' | 'r' for x."""
-    th = _thick(scale) + (1 if bold else 0)
-    (w, h), _ = cv2.getTextSize(s, FONT, scale, th)
+def text(img, s, x, y, scale=0.6, color=(255, 255, 255), anchor="l", bold=False, hand=False):
+    """Draw text vertically centred (on the capital height) at y. anchor: 'l' | 'c' | 'r' for x.
+    hand=True: handwriting font (sticky notes, titles) when the font file is present."""
+    if not _TTF:
+        th = _thick(scale) + (1 if bold else 0)
+        (w, h), _ = cv2.getTextSize(s, FONT, scale, th)
+        x = x - w / 2 if anchor == "c" else x - w if anchor == "r" else x
+        cv2.putText(img, s, (int(round(x)), int(round(y + h / 2))), FONT, scale,
+                    tuple(int(c) for c in color), th, cv2.LINE_AA)
+        return w
+    px = round(PX * scale, 1)
+    wt = "hand" if (hand and _font.has_hand()) else _weight(scale, bold)
+    mask, left, top, adv = _font.string_mask(s, px, wt)
+    f = _font.get(wt)
+    cap = f.cap * px / f.upem
     if anchor == "c":
-        x -= w / 2
+        x -= adv / 2
     elif anchor == "r":
-        x -= w
-    cv2.putText(img, s, (int(round(x)), int(round(y + h / 2))), FONT, scale,
-                tuple(int(c) for c in color), th, cv2.LINE_AA)
-    return w
+        x -= adv
+    base = y + cap / 2
+    _blend(img, int(round(x)) + left, int(round(base)) - top, mask ** 0.85, color)
+    return int(round(adv))
 
 
 def wrap(s, max_w, scale=0.6):

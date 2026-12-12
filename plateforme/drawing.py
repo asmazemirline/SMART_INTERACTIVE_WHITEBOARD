@@ -8,9 +8,10 @@ undo (and a theme change) can simply repaint everything.
 import numpy as np
 
 import gfx
+import magic
 from icons import draw_icon
-from theme import T
-from ui import CustomButton, Button
+from theme import T, mix
+from ui import CustomButton, IconButton, elevate
 
 
 class PenState:
@@ -20,12 +21,15 @@ class PenState:
 
     def __init__(self):
         self.color, self.width, self.erase = "ink", 6, False
+        self.magic = True                    # Magic Ink: clean up shapes when the pen is lifted
 
 
 class DrawingLayer:
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.strokes, self.cur = [], None
+        self._restore = None                 # strokes removed by the last scribble (right click = undo)
+        self.magic_seq, self.magic_info = 0, None
         self._reset_buffers()
 
     def _reset_buffers(self):
@@ -55,7 +59,9 @@ class DrawingLayer:
                                                   max(self.bbox[2], bb[2]), max(self.bbox[3], bb[3]))
 
     def begin(self, p, pen):
-        self.cur = {"pts": [tuple(p)], "key": pen.color, "w": pen.width, "erase": pen.erase}
+        self._restore = None
+        self.cur = {"pts": [tuple(p)], "key": pen.color, "w": pen.width, "erase": pen.erase,
+                    "magic": pen.magic and not pen.erase}
         self.strokes.append(self.cur)
         self._paint(self.cur, p, p)
 
@@ -69,16 +75,42 @@ class DrawingLayer:
         self._paint(self.cur, last, p)
 
     def end(self):
-        self.cur = None
+        s, self.cur = self.cur, None
+        if s is not None and s.get("magic") and len(s["pts"]) >= 8:
+            self._magic(s)
+
+    def _magic(self, s):
+        """Magic Ink: replace a rough shape by the clean one (or erase ink under a scribble)."""
+        res = magic.analyse(s["pts"])
+        if res is None:
+            return
+        if res["kind"] == "scribble":
+            gone = [o for o in self.strokes if o is not s and not o["erase"] and magic.covered(o["pts"], res["bbox"])]
+            if not gone:
+                return                                   # a scribble over nothing stays ink
+            self.strokes = [o for o in self.strokes if o is not s and not any(o is g for g in gone)]
+            self._restore = gone
+            self.rerender()
+            self.magic_info = {"kind": "scribble", "pts": [], "w": s["w"], "key": s["key"]}
+        else:
+            s["pts"] = res["pts"]
+            self.rerender()
+            self.magic_info = {"kind": res["kind"], "pts": res["pts"], "w": s["w"], "key": s["key"]}
+        self.magic_seq += 1
 
     def undo(self):
         self.cur = None
+        if self._restore:                                # undo a scribble-erase first
+            self.strokes.extend(self._restore)
+            self._restore = None
+            self.rerender()
+            return
         if self.strokes:
             self.strokes.pop()
             self.rerender()
 
     def clear(self):
-        self.cur, self.strokes = None, []
+        self.cur, self.strokes, self._restore = None, [], None
         self._reset_buffers()
 
     def rerender(self):
@@ -151,4 +183,59 @@ def _make_tool(kind, arg, rect, pen, layer):
             layer.undo()
         else:
             layer.clear()
-    return Button(rect, icon=icon, on_click=click, active=(lambda: pen.erase) if kind == "eraser" else False)
+    return IconButton(rect, icon, click, active=(lambda: pen.erase) if kind == "eraser" else False, size=10)
+
+
+# =============================================================================
+# Floating pen tray (reference look): pen glyphs with the active one raised
+# =============================================================================
+def _pen_glyph(f, cx, top, color):
+    """A pen seen from the front, tip up: tip cone, metal ferrule, coloured body."""
+    gfx.fill_rrect(f, cx - 8, top + 21, 16, 28, 5, color)                       # body
+    gfx.fill_rect(f, cx - 7, top + 14, 14, 8, mix(T.border, T.muted, 0.35))     # ferrule
+    gfx.fill_convex(f, [(cx - 7, top + 15), (cx + 7, top + 15), (cx, top)], color)   # tip
+
+
+def _eraser_glyph(f, cx, top):
+    pink = mix(T.danger, (255, 255, 255), 0.55)
+    gfx.fill_rrect(f, cx - 9, top + 8, 18, 40, 6, pink)
+    gfx.fill_rect(f, cx - 9, top + 8, 18, 10, mix(T.border, T.muted, 0.2))
+    gfx.fill_rrect(f, cx - 9, top + 8, 18, 6, 4, mix(T.border, T.muted, 0.2))
+
+
+def pen_tray(pen, layer, cx, y, h=64):
+    """Build the floating top tray. Returns (widgets, rect). Widget order (used by selftest):
+    0-4 pens, 5 eraser, 6-8 widths, 9 undo, 10 clear."""
+    slot, wbtn, gap = 50, 40, 6
+    total = 6 * slot + 20 + 3 * wbtn + 2 * gap + 20 + 2 * wbtn + gap
+    x0 = int(cx - total / 2) + 0
+    widgets, x = [], x0
+    for key in PenState.COLORS:
+        def paint(f, w, act, key=key):
+            rx, ry, rw, rh = w.rect
+            top = ry + (5 if act else (9 if w.hover else 13))
+            _pen_glyph(f, rx + rw / 2, top, T.pen[key])
+
+        def click(key=key):
+            layer.end(); pen.color, pen.erase = key, False
+        widgets.append(CustomButton((x, y, slot, h), paint, click,
+                                    active=lambda key=key: pen.color == key and not pen.erase))
+        x += slot
+
+    def paint_e(f, w, act):
+        rx, ry, rw, rh = w.rect
+        _eraser_glyph(f, rx + rw / 2, ry + (5 if act else (9 if w.hover else 13)))
+
+    def click_e():
+        layer.end(); pen.erase = not pen.erase
+    widgets.append(CustomButton((x, y, slot, h), paint_e, click_e, active=lambda: pen.erase))
+    x += slot + 20
+    by = y + (h - wbtn) // 2
+    for wd in PenState.WIDTHS:
+        widgets.append(_make_tool("width", wd, (x, by, wbtn, wbtn), pen, layer))
+        x += wbtn + gap
+    x += 20 - gap
+    widgets.append(_make_tool("undo", None, (x, by, wbtn, wbtn), pen, layer)); x += wbtn + gap
+    widgets.append(_make_tool("clear", None, (x, by, wbtn, wbtn), pen, layer))
+    rect = (x0 - 16, y, total + 32, h)
+    return widgets, rect

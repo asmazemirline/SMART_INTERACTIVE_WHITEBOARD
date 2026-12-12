@@ -83,6 +83,18 @@ def thumb(img, w, h):
     return gfx.sample(img, x0, y0, x0 + vw, y0 + vh, w, h)
 
 
+def thumb_contain(img, w, h, bg):
+    """Fit the WHOLE image inside w x h (no cropping), centred on a `bg` coloured tile."""
+    ih, iw = img.shape[:2]
+    s = min(w / iw, h / ih)
+    nw, nh = max(1, int(iw * s)), max(1, int(ih * s))
+    out = np.empty((h, w, 3), np.uint8)
+    out[:] = bg
+    y0, x0 = (h - nh) // 2, (w - nw) // 2
+    out[y0:y0 + nh, x0:x0 + nw] = gfx.resize(img, nw, nh)
+    return out
+
+
 class GalleryItem:
     """Lazy image: generated or loaded the first time it is needed."""
 

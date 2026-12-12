@@ -23,6 +23,7 @@ class InputHub:
         self._q = deque()
         self._lock = threading.Lock()
         self.mouse_moves = mouse_moves
+        self.view = (1.0, 1.0, 0.0, 0.0)      # set by Display: board -> window mapping (scale + bars)
         self.name = "mouse" if mouse_moves else "camera"
 
     # -- producers (any thread) -------------------------------------------------
@@ -50,6 +51,8 @@ class InputHub:
         cv2.setMouseCallback(window, self._on_mouse)
 
     def _on_mouse(self, event, x, y, flags, _):
+        sx, sy, ox, oy = self.view                      # undo the fit-to-screen scaling
+        x, y = (x - ox) / sx, (y - oy) / sy
         if event == cv2.EVENT_MOUSEMOVE and self.mouse_moves:
             self.push_pointer(x, y)
         elif event == cv2.EVENT_LBUTTONDOWN:

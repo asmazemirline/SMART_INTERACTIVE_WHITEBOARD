@@ -23,3 +23,10 @@ env/
 Thumbs.db
 
 .task/
+# Calibration: recorded runs and local backups (large)
+validation_runs/
+backup/
+board_calibration/runs/
+
+# Tests : images enregistrees par tests/test_main_cvzone.py --enregistrer
+tests/enregistrements/

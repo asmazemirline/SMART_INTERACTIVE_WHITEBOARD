@@ -1,0 +1,169 @@
+% CHAPTER 3  -- paste in place of the empty "Coordinate Mapping" chapter of main.tex
+\chapter{Coordinate Mapping}
+
+The camera sees the board obliquely, so a pixel $(u,v)$ of the camera image must be
+converted into a pixel $(x,y)$ of the projected interface ($1280\times720$). The world
+frame is attached to the upper-left corner of the board, with $x$ to the right and
+$y$ downwards, in interface pixels.
+
+\section{Camera Calibration}
+
+\paragraph{Pinhole model.} A 3D point $P_w=(X,Y,Z)$ is projected onto the image by
+\begin{equation}
+  s\begin{bmatrix}u\\v\\1\end{bmatrix}
+  = K\,[R\,|\,t]\begin{bmatrix}X\\Y\\Z\\1\end{bmatrix},
+  \qquad
+  K=\begin{bmatrix}f_x & 0 & c_x\\ 0 & f_y & c_y\\ 0&0&1\end{bmatrix},
+\end{equation}
+where $K$ holds the intrinsic parameters (focal lengths in pixels, principal point),
+$(R,t)$ the camera pose (extrinsic parameters) and $s$ a scale factor removed by the
+perspective division $u=\tilde u/\tilde w$, $v=\tilde v/\tilde w$.
+
+\paragraph{Why a full calibration is not needed.} The board is a plane. Choosing the
+world frame on it gives $Z=0$ for every board point, so the third column $r_3$ of $R$
+disappears:
+\begin{equation}
+  s\begin{bmatrix}u\\v\\1\end{bmatrix}
+  = K\,[r_1\;r_2\;t]\begin{bmatrix}X\\Y\\1\end{bmatrix}
+  = H_{b\to c}\begin{bmatrix}X\\Y\\1\end{bmatrix}.
+\end{equation}
+The product $K[r_1\,r_2\,t]$ is a single invertible $3\times3$ matrix: a
+\emph{homography}. Intrinsics, pose and the board-to-pixel scale are all absorbed in it,
+so we only need to estimate $H=H_{b\to c}^{-1}$ (camera $\to$ board). The chessboard
+calibration of TP5 (estimating $K$ and the distortion coefficients with
+\texttt{calibrateCamera}) is therefore not required; it would only be useful to correct
+strong lens distortion, which a homography cannot model.
+
+\section{Geometric Transformation}
+
+\paragraph{Homography.} In homogeneous coordinates the mapping is
+\begin{equation}
+  \begin{bmatrix}x'\\y'\\w\end{bmatrix}
+  = \begin{bmatrix}h_{11}&h_{12}&h_{13}\\h_{21}&h_{22}&h_{23}\\h_{31}&h_{32}&1\end{bmatrix}
+    \begin{bmatrix}u\\v\\1\end{bmatrix},
+  \qquad x=\frac{x'}{w},\quad y=\frac{y'}{w}.
+\end{equation}
+$H$ is defined up to scale, so we fix $h_{33}=1$: 8 unknowns remain. It maps lines to
+lines but does not preserve parallelism, which is exactly the perspective deformation
+of the board.
+
+\paragraph{Estimation (DLT).} Multiplying by the denominator, each correspondence
+$(u_i,v_i)\leftrightarrow(x_i,y_i)$ gives two linear equations:
+\begin{align}
+  h_{11}u_i+h_{12}v_i+h_{13}-h_{31}u_i x_i-h_{32}v_i x_i &= x_i,\\
+  h_{21}u_i+h_{22}v_i+h_{23}-h_{31}u_i y_i-h_{32}v_i y_i &= y_i.
+\end{align}
+Stacking $N\ge4$ points gives $A\,\mathbf h=\mathbf b$ with $A\in\mathbb R^{2N\times8}$.
+Four points (no three collinear) give an exact solution; with more points we take the
+least-squares solution $\mathbf h=\arg\min\|A\mathbf h-\mathbf b\|^2$
+(\texttt{numpy.linalg.lstsq}). This is implemented by hand in \texttt{fit\_homography};
+\texttt{cv2.findHomography} is not used.
+
+\section{Image-to-Board Coordinate Mapping}
+
+The four reference points are the four corners of the projected interface, whose board
+coordinates are known: $(0,0)$, $(1279,0)$, $(1279,719)$, $(0,719)$. Their camera
+coordinates are found automatically from the four \emph{edges} of the projected image,
+without any marker on the board:
+
+\begin{enumerate}
+  \item \textbf{Rough search.} The image is converted to grey levels and thresholded
+        (Otsu, then fixed thresholds as fallbacks), cleaned by a morphological closing,
+        and the largest bright contour is approximated by a quadrilateral.
+  \item \textbf{Edge refinement.} Along 48 profiles perpendicular to each side, the
+        position of the strongest brightness drop (the edge) is measured. A line is fitted
+        to these points with \textbf{RANSAC}: two points define a candidate line, the line
+        supported by the most points (inliers) is kept. Text, the screen halo or a hand do
+        not lie on a full straight line, the true edge does.
+  \item \textbf{Corners.} Each corner is the intersection of two adjacent lines. For lines
+        $p_1+t\,d_1$ and $p_2+s\,d_2$:
+        \begin{equation}
+          t=\frac{(p_2-p_1)\times d_2}{d_1\times d_2},\qquad c=p_1+t\,d_1,
+        \end{equation}
+        with $a\times b=a_xb_y-a_yb_x$ (no solution when $d_1\times d_2\approx0$, i.e.\
+        parallel sides).
+  \item \textbf{Homography.} $H$ is computed from the 4 corners with the DLT above, and a
+        tracked fingertip $(u,v)$ is converted to $(x,y)$ by the perspective division.
+\end{enumerate}
+
+\paragraph{Real-time tracking.} So that the camera can be moved during the lesson, the
+corners are followed from frame to frame with the \textbf{Lucas--Kanade optical flow}.
+Under brightness constancy $I(x,y,t)=I(x+\delta x,y+\delta y,t+\delta t)$, each tracked
+point satisfies $I_x v_x + I_y v_y + I_t = 0$, solved by least squares on a small window:
+\begin{equation}
+  \begin{bmatrix}v_x\\v_y\end{bmatrix}=
+  \begin{bmatrix}\sum I_x^2 & \sum I_xI_y\\ \sum I_xI_y & \sum I_y^2\end{bmatrix}^{-1}
+  \begin{bmatrix}-\sum I_xI_t\\ -\sum I_yI_t\end{bmatrix}.
+\end{equation}
+The matrix is the same structure tensor as in the Harris detector: it is invertible only on
+textured points (corners), which is why such points are tracked. The predicted corners
+are then refined only near the predicted edges, and a full search is run every 10 frames.
+
+\paragraph{Validation.} A quadrilateral is accepted only if it is convex, covers at least
+2\,\% of the image and has a plausible width/height ratio ($1.0$ to $3.5$ for a 16:9
+screen). Small movements of the corners are smoothed,
+$c_k=\alpha\,c_{k-1}+(1-\alpha)\,c_{\text{new}}$ with $\alpha=0.5$, to reduce jitter.
+Once the camera is in place, the calibration can be frozen (key \textbf{G}), so that a
+hand covering an edge cannot disturb $H$. The accuracy is measured with the reprojection
+error on known points:
+\begin{equation}
+  e_i=\big\|\,\pi(H\,\tilde p_i)-q_i\,\big\|_2,\qquad
+  \text{RMS}=\sqrt{\tfrac1N\textstyle\sum_i e_i^2},
+\end{equation}
+where $\pi$ is the perspective division and $q_i$ the true board position.
+
+\section{Implementation}
+
+The module \texttt{board\_calibration/edge\_tracker.py} contains the whole method
+(OpenCV is used only for thresholding, contours, image resizing and the Lucas--Kanade
+optical flow; the homography, its application, line intersections and RANSAC are written
+with NumPy):
+
+\begin{lstlisting}[language=Python]
+def fit_homography(src, dst):        # DLT, 8 unknowns, h33 = 1
+    A, b = [], []
+    for (x, y), (u, v) in zip(src, dst):
+        A.append([x, y, 1, 0, 0, 0, -u*x, -u*y]); b.append(u)
+        A.append([0, 0, 0, x, y, 1, -v*x, -v*y]); b.append(v)
+    h, *_ = np.linalg.lstsq(np.array(A, float), np.array(b, float), rcond=None)
+    return np.append(h, 1.0).reshape(3, 3)
+
+def apply_h(H, pts):                 # homogeneous product + perspective division
+    p = np.c_[pts, np.ones(len(pts))] @ H.T
+    return p[:, :2] / p[:, 2:3]
+\end{lstlisting}
+
+\texttt{BoardCalibrator.update(frame)} returns $H$ for each new camera frame (or
+\texttt{None} if the board is lost for more than $0.3$\,s), and
+\texttt{BoardCalibrator.to\_board(points)} converts the pointer position.
+
+\section{Results and Accuracy}
+
+The tests were made without a projector: a full-screen monitor showing the platform was
+filmed by a phone camera (DroidCam / IP Webcam), moved by hand.
+
+\begin{table}[H]
+  \centering
+  \begin{tabular}{lc}
+    \toprule
+    Test (real recordings) & Result \\
+    \midrule
+    Light theme, full screen: frames with a valid $H$ & 100\,\% \\
+    Dark theme, full screen: frames with a valid $H$ & 83\,\% \\
+    Mean distance of edge points to the fitted line & $\approx0.3$ px \\
+    Processing time per frame (tracking / full search) & $\approx20$ / $65$ ms \\
+    \bottomrule
+  \end{tabular}
+  \caption{Board calibration from the edges of the displayed image.}
+\end{table}
+
+An earlier version that projected 12 markers one by one and fitted $H$ on them gave, on
+the same bench, a reprojection error of 1.13\,px (median) and 2.14\,px (95th percentile)
+on the $1280\times720$ interface.
+
+\textbf{Limitations.} The interface must fill the whole projection, otherwise the
+detected edges are those of the screen and not of the window. In a dark theme, the edges
+are less contrasted and the board is lost more often. A homography ignores lens
+distortion, which adds a few pixels of error near the image borders. Finally, these
+results come from a monitor bench: the method still has to be validated with the
+projector on the classroom board.

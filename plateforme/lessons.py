@@ -65,6 +65,8 @@ class PixelsPage(Page):
             for j in range(10):
                 v = int(self.data[i, j])
                 gfx.fill_rrect(f, gx + j * cs, gy + i * cs, cs - 3, cs - 3, 6, (v, v, v))
+                if v > 200:                                   # keep bright cells visible on a white card
+                    gfx.stroke_rrect(f, gx + j * cs, gy + i * cs, cs - 3, cs - 3, 6, T.border, 1)
                 gfx.text(f, str(v), gx + j * cs + (cs - 3) / 2, gy + i * cs + (cs - 3) / 2, 0.4,
                          (20, 20, 20) if v > 130 else (235, 235, 235), "c")
         px, py = gx + peak[1] * cs, gy + peak[0] * cs
